@@ -84,14 +84,17 @@ if not jury:
 
 # ── Topp: navn + tildeling + lenke til regnearket ──
 navn_liste_jury = sorted(jury.keys())
-tc1, tc2 = st.columns([4, 1])
+# vertical_alignment="bottom": knappen står på linje med selve nedtrekks-
+# menyen, ikke med etiketten over den. Beskrivelsen ligger derfor under
+# raden, ellers ville den dyttet knappen ned.
+tc1, tc2 = st.columns([4, 1], vertical_alignment="bottom")
 with tc1:
     jurynavn = st.selectbox("Ditt navn (jurymedlem)", navn_liste_jury, key="_jurynavn")
-    beskrivelse = beskriv_tildeling(jurynavn, jury, kriterier_per_steg_alle)
-    if beskrivelse:
-        st.caption(f"_{beskrivelse}_")
 with tc2:
     st.link_button("Åpne regnearket", sh.url, icon=":material/open_in_new:", use_container_width=True)
+beskrivelse = beskriv_tildeling(jurynavn, jury, kriterier_per_steg_alle)
+if beskrivelse:
+    st.caption(f"_{beskrivelse}_")
 
 mine = mine_kriterier(jury, jurynavn)
 if not mine:
