@@ -1771,26 +1771,30 @@ TESTKJOP_TILDELING_FANE = "Testkjøp-tildeling"
 TESTKJOP_TILDELING_HEADER = ["Jurymedlem", "Butikk"]
 
 TESTKJOP_FANE = "Testkjøp"
-# Stegene som vises i selve tidslinjen, i rekkefølge. «Kjøp og levering»
-# dekker tidligere Kassen+Levering+Utpakking – slått sammen til ett
-# steg/én rad. Retur og Pengene tilbake er fortsatt TO separate steg (se
-# jury.beregn_testkjop_status for statusutledningen).
-TESTKJOP_TIDSLINJE_STEG = ["Kjøp og levering", "Kommunikasjon", "Kundeservice", "Retur", "Pengene tilbake", "Samlet vurdering"]
+# Stegene som vises i selve tidslinjen, i rekkefølge. «Kjøp» og «Levering»
+# var en periode slått sammen til ett steg («Kjøp og levering») – delt opp
+# igjen (som i Netthandelsprisene), siden det er to steg som skjer på ulike
+# dager. Gamle rader med Steg = «Kjøp og levering» leses fortsatt inn (se
+# jury.normaliser_testkjop_steg) og deles opp i arket første gang «Kjøp»
+# eller «Levering» lagres (se del_opp_gammelt_kjop_og_levering).
+TESTKJOP_TIDSLINJE_STEG = ["Kjøp", "Kommunikasjon", "Levering", "Kundeservice", "Retur", "Pengene tilbake", "Samlet vurdering"]
 TESTKJOP_FELLES_KOLONNER = ["Butikk", "Jurymedlem", "Steg", "Tidspunkt", "Score", "Kommentar"]
 # Steg-spesifikke kolonner, én kolonne per felt. Kolonnenavnene er uendret
-# fra før sammenslåingen av Kassen+Levering+Utpakking (ingen skjemaendring
-# nødvendig) - kun hvilket steg-NAVN som eier DEM er endret.
+# fra «Kjøp og levering»-tiden (ingen skjemaendring nødvendig) – kun hvilket
+# steg som eier dem er endret.
 TESTKJOP_STEG_KOLONNER = [
-    "ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist",  # «Kjøp og levering»
-    "Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken",  # «Kjøp og levering»
+    "ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist",  # «Kjøp»
+    "Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken",  # «Levering»
     "Ordrebekreftelse mottatt", "Info om retur", "Mersalg", "Råd og tips",  # «Kommunikasjon»
     "Har returløsning", "Avstand innlevering", "Beskjed retur mottatt", "Beskjed retur tidspunkt",  # «Retur»
     "Dato refusjon", "Fikk beskjed refusjon",  # «Pengene tilbake»
 ]
 # Bringprisens kriterier 4.1–7.1 per steg. Hvert kriterium er én kolonne
 # etter «Sist endret», og «Del 2 – Prøvekjøp» henter snittet med formler.
+# Rekkefølgen her = kolonnerekkefølgen i nye ark, så 4.x må stå først.
 TESTKJOP_KRITERIER = {
-    "Kjøp og levering": ["4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover", "4.3 Levert som lovet", "4.4 Emballasje"],
+    "Kjøp": ["4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover"],
+    "Levering": ["4.3 Levert som lovet", "4.4 Emballasje"],
     "Kommunikasjon": [
         "5.1 Forventningsstyring i ordrebekreftelsen", "5.2 Info om sporing i Posten-appen", "5.3 Bilde og navn på varene",
         "5.4 Forståelig avsendernavn", "5.5 Logo i sporingen",
@@ -1806,11 +1810,13 @@ TESTKJOP_HEADER = TESTKJOP_FELLES_KOLONNER + TESTKJOP_STEG_KOLONNER + ["Sist end
 # farge per steg-gruppe - gir Testkjøp-fanen en lignende gruppert, farget
 # følelse som Rangering ekspertvurdering.
 TESTKJOP_GRUPPE_FARGE = {
-    "Kjøp og levering": "#4472C4", "Kommunikasjon": "#70AD47", "Retur": "#ED7D31", "Pengene tilbake": "#7030A0",
+    "Kjøp": "#4472C4", "Levering": "#5B9BD5", "Kommunikasjon": "#70AD47", "Retur": "#ED7D31", "Pengene tilbake": "#7030A0",
 }
 _TESTKJOP_FELT_TIL_GRUPPE = {}
-for _kol in ["ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist", "Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken"]:
-    _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Kjøp og levering"
+for _kol in ["ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist", "Forhåndsmeldt (EDI)", "Innlevert terminal"]:
+    _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Kjøp"
+for _kol in ["Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken"]:
+    _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Levering"
 for _kol in ["Ordrebekreftelse mottatt", "Info om retur", "Mersalg", "Råd og tips"]:
     _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Kommunikasjon"
 for _kol in ["Har returløsning", "Avstand innlevering", "Beskjed retur mottatt", "Beskjed retur tidspunkt"]:
@@ -1909,6 +1915,25 @@ def write_testkjop_steg(sh, butikk, jurymedlem, steg, felter):
     rad_ut = [_celle(kol) for kol in fane_header]
     siste_bokstav = gspread.utils.rowcol_to_a1(1, len(fane_header)).rstrip("0123456789")
     ws.update([rad_ut], range_name=f"A{rad_nr}:{siste_bokstav}{rad_nr}")
+    read_testkjop.clear()
+
+
+def del_opp_gammelt_kjop_og_levering(sh, butikk, jurymedlem, kjop, levering):
+    """Engangs-opprydding i arket for ÉN butikk+jurymedlem som fortsatt har
+    en gammel «Kjøp og levering»-rad: skriver de oppdelte «Kjøp»/«Levering»-
+    radene (allerede fordelt av jury.normaliser_testkjop_steg) og sletter
+    den gamle raden. Gjøres FØR det nye steget lagres, slik at kriteriene
+    4.1–4.4 aldri står på to rader samtidig og telles dobbelt i Del 2."""
+    utelat = {"Butikk", "Jurymedlem", "Steg", "Sist endret"}
+    for steg, data in (("Kjøp", kjop), ("Levering", levering)):
+        if data:
+            write_testkjop_steg(sh, butikk, jurymedlem, steg, {k: v for k, v in data.items() if k not in utelat})
+    ws = hent_eller_lag_fane(sh, TESTKJOP_FANE, TESTKJOP_HEADER)
+    rader = ws.get_all_values()
+    for i, rad in enumerate(rader[1:], start=2):
+        if len(rad) >= 3 and rad[0].strip() == butikk and rad[1].strip() == jurymedlem and rad[2].strip() == "Kjøp og levering":
+            ws.delete_rows(i)
+            break
     read_testkjop.clear()
 
 

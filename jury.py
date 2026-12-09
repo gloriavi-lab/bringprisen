@@ -682,22 +682,68 @@ TESTKJOP_STATUSER = [
 ]
 
 
+# «Kjøp» og «Levering» var en periode slått sammen til ett steg, «Kjøp og
+# levering». Feltene (og Bring-kriteriene 4.1–4.4) fordeles slik på de to
+# stegene – må stemme med STEG_FELT_SPEC og sheets.TESTKJOP_KRITERIER.
+GAMMELT_KJOP_OG_LEVERING = "Kjøp og levering"
+_KJOP_FELT = (
+    "Forhåndsmeldt (EDI)", "Innlevert terminal", "ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist",
+    "4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover",
+)
+_LEVERING_FELT = (
+    "Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken",
+    "4.3 Levert som lovet", "4.4 Emballasje",
+)
+_KJOP_KRITERIER = ("4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover")
+_LEVERING_KRITERIER = ("4.3 Levert som lovet", "4.4 Emballasje")
+
+
+def _snitt_score(rad, kriterier):
+    tall = [int(v) for k in kriterier if (v := str(rad.get(k, "")).strip()).isdigit()]
+    return f"{sum(tall) / len(tall):.1f}".removesuffix(".0") if tall else ""
+
+
+def normaliser_testkjop_steg(steg_data: dict) -> dict:
+    """Bakoverkompatibilitet: rader lagret med det gamle, sammenslåtte steget
+    «Kjøp og levering» fordeles på «Kjøp» og «Levering» – KUN i minnet
+    (selve arket ryddes først når et av de nye stegene lagres, se
+    sheets.del_opp_gammelt_kjop_og_levering). Et nytt «Kjøp»/«Levering»-steg
+    vinner alltid over den gamle raden.
+
+    - «Kjøp» får tidspunkt, kommentar, kjøpsfeltene og kriterium 4.1–4.2.
+    - «Levering» opprettes bare hvis noe av leveringsfeltene/4.3–4.4 faktisk
+      er fylt ut (ellers var varen ikke levert ennå).
+    - Score regnes ut på nytt som snittet av kriteriene i hvert steg."""
+    gammel = steg_data.get(GAMMELT_KJOP_OG_LEVERING)
+    if not gammel:
+        return steg_data
+    resultat = {k: v for k, v in steg_data.items() if k != GAMMELT_KJOP_OG_LEVERING}
+    if "Kjøp" not in resultat:
+        kjop = {k: v for k, v in gammel.items() if k not in _LEVERING_FELT}
+        kjop["Steg"] = "Kjøp"
+        kjop["Score"] = _snitt_score(gammel, _KJOP_KRITERIER)
+        resultat["Kjøp"] = kjop
+    if "Levering" not in resultat and any(str(gammel.get(k, "")).strip() for k in _LEVERING_FELT):
+        levering = {k: v for k, v in gammel.items() if k not in _KJOP_FELT and k not in ("Kommentar", "Tidspunkt")}
+        levering["Steg"] = "Levering"
+        levering["Score"] = _snitt_score(gammel, _LEVERING_KRITERIER)
+        resultat["Levering"] = levering
+    return resultat
+
+
 def beregn_testkjop_status(steg_data: dict) -> str:
     """steg_data: {steg: {kolonnenavn: verdi}} for ÉN butikk+jurymedlem
-    (fra sheets.read_testkjop). Utleder status fra hvilke av
-    tidslinje-stegene som er fylt ut så langt.
-
-    «Kjøp og levering» er ett slått-sammen steg (tidligere Kassen+Levering+
-    Utpakking) – status for DET skilles på om «Faktisk leveringsdato» er
-    utfylt, ikke på hvilke av de opprinnelige del-stegene som finnes.
-    «Retur» og «Pengene tilbake» er fortsatt to separate steg:
+    (fra sheets.read_testkjop, gjerne allerede normalisert). Utleder status
+    fra hvilke av tidslinje-stegene som er fylt ut så langt:
     - «Pengene tilbake» finnes → Ferdig.
     - Ellers, «Retur» finnes og «Beskjed retur mottatt» = Ja → Venter på
-      refusjon (butikken har bekreftet mottatt retur, venter nå
-      SPESIFIKT på selve refusjonen).
+      refusjon.
     - Ellers, «Retur» finnes → Retur sendt.
-    - «Faktisk leveringsdato» utfylt i «Kjøp og levering» → Levert,
-      ellers → Bestilt."""
+    - «Levering» med faktisk leveringsdato → Levert.
+    - «Kjøp» (eller «Kommunikasjon»/«Levering» uten dato) → Venter på
+      levering hvis ordrebekreftelse/kommunikasjon er registrert, ellers
+      Bestilt."""
+    steg_data = normaliser_testkjop_steg(steg_data)
     if "Pengene tilbake" in steg_data:
         return "Ferdig"
     retur = steg_data.get("Retur")
@@ -705,11 +751,13 @@ def beregn_testkjop_status(steg_data: dict) -> str:
         if str(retur.get("Beskjed retur mottatt", "")).strip().lower() == "ja":
             return "Venter på refusjon"
         return "Retur sendt"
-    kjop = steg_data.get("Kjøp og levering")
-    if kjop:
-        return "Levert" if kjop.get("Faktisk leveringsdato") else "Bestilt"
-    if "Kommunikasjon" in steg_data:
+    levering = steg_data.get("Levering")
+    if levering and str(levering.get("Faktisk leveringsdato", "")).strip():
+        return "Levert"
+    if "Kommunikasjon" in steg_data or levering:
         return "Venter på levering"
+    if "Kjøp" in steg_data:
+        return "Bestilt"
     return "Ikke startet"
 
 

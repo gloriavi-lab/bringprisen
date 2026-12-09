@@ -225,6 +225,11 @@ div[data-testid="stForm"] {{ border: 1px solid var(--kant); border-radius: 14px;
    visuelt strukturert i appen i stedet for en rå monospace-tekstblokk. */
 .tk-oppsummering {{ background:var(--kort-bakgrunn); border:1px solid var(--kant); border-radius:14px; padding:22px 24px; }}
 .tk-opp-header {{ display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:4px; }}
+.tk-opp-header-hoyre {{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }}
+.tk-opp-terning {{ display:inline-flex; align-items:center; gap:4px; font-weight:800; font-size:14px; color:var(--merke-tekst); background:color-mix(in srgb, var(--merke) 10%, transparent); border-radius:999px; padding:3px 10px; }}
+.tk-opp-terningkast {{ display:flex; align-items:center; gap:14px; background:var(--lys-bakgrunn); border-radius:10px; padding:10px 16px; }}
+.tk-opp-terning-stor {{ font-size:46px; line-height:1; color:var(--merke-tekst); }}
+.tk-opp-terning-begrunnelse {{ font-size:13.5px; color:var(--tekst); line-height:1.5; margin-top:2px; }}
 .tk-opp-butikk {{ font-size:20px; font-weight:800; color:var(--tekst); }}
 .tk-opp-sitat {{ font-style:italic; color:var(--tekst-dempet); font-size:14px; margin:10px 0 4px; line-height:1.5; border-left:3px solid var(--kant); padding-left:12px; }}
 .tk-opp-seksjon-tittel {{ font-size:11.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--tekst-dempet); margin:20px 0 14px; }}
@@ -236,7 +241,16 @@ div[data-testid="stForm"] {{ border: 1px solid var(--kant); border-radius: 14px;
 .tk-opp-dot-col {{ display:flex; flex-direction:column; align-items:center; }}
 .tk-opp-dot {{ width:24px; height:24px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; flex:none; }}
 .tk-opp-dot.ferdig {{ background:var(--gronn); color:white; }}
-.tk-opp-dot:not(.ferdig) {{ background:var(--lys-bakgrunn); border:2px solid var(--kant); color:var(--tekst-dempet); }}
+.tk-opp-dot:not(.ferdig):not(.delvis) {{ background:var(--lys-bakgrunn); border:2px solid var(--kant); color:var(--tekst-dempet); }}
+.tk-opp-dot.delvis {{ background:var(--status-tone-pabegynt); border:2px solid var(--status-pabegynt); color:var(--tekst); }}
+.tk-opp-fremdrift {{ display:flex; align-items:center; gap:12px; margin:-4px 0 18px; }}
+.tk-opp-fremdrift .fremdrift-bakgrunn {{ flex:1; height:8px; }}
+.tk-opp-fremdrift-tekst {{ font-size:13px; font-weight:600; color:var(--tekst); white-space:nowrap; }}
+.tk-opp-punkter {{ list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:3px; }}
+.tk-opp-punkt {{ display:flex; align-items:center; gap:8px; font-size:13px; color:var(--tekst-dempet); margin:0 !important; }}
+.tk-opp-punkt.ok {{ color:var(--tekst); }}
+.tk-opp-boks {{ width:15px; height:15px; border-radius:4px; border:1.5px solid var(--kant); display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:800; flex:none; background:var(--kort-bakgrunn); }}
+.tk-opp-punkt.ok .tk-opp-boks {{ background:var(--gronn); border-color:var(--gronn); color:white; }}
 .tk-opp-linje {{ width:2px; flex:1; min-height:22px; background:var(--kant); margin:3px 0; }}
 .tk-opp-linje.ferdig {{ background:var(--gronn); }}
 .tk-opp-steg-innhold {{ padding-bottom:20px; }}
