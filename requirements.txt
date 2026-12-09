@@ -13,3 +13,4 @@ python-pptx>=1.0.2
 # Tving full redeploy nr. 13 (Testkjøp: tidspunkter og synlige kriterier)
 # Tving full redeploy nr. 14 (Testkjøp fikk ImportError fra gammel kjørende jury-modul)
 # Tving full redeploy nr. 15 (Testkjøp: Sporing, leveringsalternativ, uten Kundeservice, lys modus)
+# Tving full redeploy nr. 16 (fjernet sporingsnummer)

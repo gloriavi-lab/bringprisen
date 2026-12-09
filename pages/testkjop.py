@@ -271,7 +271,6 @@ STEG_FELT_SPEC = {
         ("Totalpris vist", "ja_nei", "Totalpris vist før betaling?"),
     ],
     "Sporing": [
-        ("Sporingsnummer", "text", "Sporingsnummer"),
         ("Forhåndsmeldt (EDI)", "tidspunkt_valgfri", "Forhåndsmeldt (EDI) – sporingen oppdatert"),
         ("Innlevert terminal", "tidspunkt_valgfri", "Ankommet terminal"),
     ],
@@ -380,9 +379,6 @@ def _render_generisk_steg(steg):
     if steg == "Sporing":
         st.caption("Følg pakken fra bestilling til levering. Bestilt hentes fra «Kjøp», levert fra «Levering».")
         _vis_sporingskjede()
-        nummer = eksisterende.get("Sporingsnummer", "").strip()
-        if nummer:
-            st.link_button("Åpne sporing hos Posten", f"https://sporing.posten.no/sporing/{nummer}", icon=":material/local_shipping:")
     if steg == "Pengene tilbake":
         retur_tidspunkt = alle_steg.get("Retur", {}).get("Tidspunkt", "")
         dato_refusjon_na = eksisterende.get("Dato refusjon", "")

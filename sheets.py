@@ -1807,7 +1807,7 @@ TESTKJOP_KRITERIER = {
 }
 _TESTKJOP_KRITERIE_KOLONNER = [k for kriterier in TESTKJOP_KRITERIER.values() for k in kriterier]
 TESTKJOP_HEADER = TESTKJOP_FELLES_KOLONNER + TESTKJOP_STEG_KOLONNER + ["Sist endret"] + _TESTKJOP_KRITERIE_KOLONNER + [
-    "Forhåndsmeldt (EDI)", "Innlevert terminal", "Sporingsnummer", "Leveringsalternativ",
+    "Forhåndsmeldt (EDI)", "Innlevert terminal", "Leveringsalternativ",
 ]
 
 # Samme fargepalett som FAGFELT_FARGE (theme.py) sine rå hex-verdier, én
@@ -1819,7 +1819,7 @@ TESTKJOP_GRUPPE_FARGE = {
 _TESTKJOP_FELT_TIL_GRUPPE = {}
 for _kol in ["ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist"]:
     _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Kjøp"
-for _kol in ["Sporingsnummer", "Forhåndsmeldt (EDI)", "Innlevert terminal"]:
+for _kol in ["Forhåndsmeldt (EDI)", "Innlevert terminal"]:
     _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Sporing"
 for _kol in ["Leveringsalternativ", "Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken"]:
     _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Levering"
@@ -1913,7 +1913,7 @@ def write_testkjop_steg(sh, butikk, jurymedlem, steg, felter):
     # havner verdiene i feil kolonne i regneark som ble opprettet før et felt
     # ble lagt til eller fjernet. Felt som ikke finnes lenger skrives tomme.
     fane_header = rader[0] if rader and rader[0] else TESTKJOP_HEADER
-    # Nye felt (f.eks. Sporingsnummer/Leveringsalternativ) legges til som nye
+    # Nye felt (f.eks. Leveringsalternativ) legges til som nye
     # kolonner HELT TIL HØYRE i eksisterende ark – ellers ville verdiene
     # forsvinne stille. Ingen eksisterende kolonner flyttes (formlene i Del 2
     # peker fortsatt riktig).

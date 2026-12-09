@@ -683,12 +683,12 @@ TESTKJOP_STATUSER = [
 
 
 # «Kjøp» og «Levering» var en periode slått sammen til ett steg, «Kjøp og
-# levering». Senere fikk Bringprisen et eget «Sporing»-steg (EDI, terminal,
-# sporingsnummer + kriterium 4.1–4.2), som før lå under «Kjøp». Fordelingen
+# levering». Senere fikk Bringprisen et eget «Sporing»-steg (EDI, terminal
+# + kriterium 4.1–4.2), som før lå under «Kjøp». Fordelingen
 # må stemme med STEG_FELT_SPEC (pages/testkjop.py) og sheets.TESTKJOP_KRITERIER.
 GAMMELT_KJOP_OG_LEVERING = "Kjøp og levering"
 _SPORING_FELT = (
-    "Sporingsnummer", "Forhåndsmeldt (EDI)", "Innlevert terminal",
+    "Forhåndsmeldt (EDI)", "Innlevert terminal",
     "4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover",
 )
 _KJOP_FELT = ("ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist") + _SPORING_FELT
