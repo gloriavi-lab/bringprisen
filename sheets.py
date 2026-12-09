@@ -1776,8 +1776,10 @@ TESTKJOP_FANE = "Testkjøp"
 # igjen (som i Netthandelsprisene), siden det er to steg som skjer på ulike
 # dager. Gamle rader med Steg = «Kjøp og levering» leses fortsatt inn (se
 # jury.normaliser_testkjop_steg) og deles opp i arket første gang «Kjøp»
-# eller «Levering» lagres (se del_opp_gammelt_kjop_og_levering).
-TESTKJOP_TIDSLINJE_STEG = ["Kjøp", "Kommunikasjon", "Levering", "Kundeservice", "Retur", "Pengene tilbake", "Samlet vurdering"]
+# eller «Levering» lagres (se skriv_oppdelte_testkjop_steg).
+# «Sporing» følger pakken fra bestilling via EDI og terminal til levering.
+# Bringprisen har IKKE Kundeservice-steget (det har Netthandelsprisene).
+TESTKJOP_TIDSLINJE_STEG = ["Kjøp", "Kommunikasjon", "Sporing", "Levering", "Retur", "Pengene tilbake", "Samlet vurdering"]
 TESTKJOP_FELLES_KOLONNER = ["Butikk", "Jurymedlem", "Steg", "Tidspunkt", "Score", "Kommentar"]
 # Steg-spesifikke kolonner, én kolonne per felt. Kolonnenavnene er uendret
 # fra «Kjøp og levering»-tiden (ingen skjemaendring nødvendig) – kun hvilket
@@ -1793,7 +1795,7 @@ TESTKJOP_STEG_KOLONNER = [
 # etter «Sist endret», og «Del 2 – Prøvekjøp» henter snittet med formler.
 # Rekkefølgen her = kolonnerekkefølgen i nye ark, så 4.x må stå først.
 TESTKJOP_KRITERIER = {
-    "Kjøp": ["4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover"],
+    "Sporing": ["4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover"],
     "Levering": ["4.3 Levert som lovet", "4.4 Emballasje"],
     "Kommunikasjon": [
         "5.1 Forventningsstyring i ordrebekreftelsen", "5.2 Info om sporing i Posten-appen", "5.3 Bilde og navn på varene",
@@ -1804,18 +1806,22 @@ TESTKJOP_KRITERIER = {
     "Samlet vurdering": ["7.1 Smart bruk av Bring-løsninger"],
 }
 _TESTKJOP_KRITERIE_KOLONNER = [k for kriterier in TESTKJOP_KRITERIER.values() for k in kriterier]
-TESTKJOP_HEADER = TESTKJOP_FELLES_KOLONNER + TESTKJOP_STEG_KOLONNER + ["Sist endret"] + _TESTKJOP_KRITERIE_KOLONNER + ["Forhåndsmeldt (EDI)", "Innlevert terminal"]
+TESTKJOP_HEADER = TESTKJOP_FELLES_KOLONNER + TESTKJOP_STEG_KOLONNER + ["Sist endret"] + _TESTKJOP_KRITERIE_KOLONNER + [
+    "Forhåndsmeldt (EDI)", "Innlevert terminal", "Sporingsnummer", "Leveringsalternativ",
+]
 
 # Samme fargepalett som FAGFELT_FARGE (theme.py) sine rå hex-verdier, én
 # farge per steg-gruppe - gir Testkjøp-fanen en lignende gruppert, farget
 # følelse som Rangering ekspertvurdering.
 TESTKJOP_GRUPPE_FARGE = {
-    "Kjøp": "#4472C4", "Levering": "#5B9BD5", "Kommunikasjon": "#70AD47", "Retur": "#ED7D31", "Pengene tilbake": "#7030A0",
+    "Kjøp": "#4472C4", "Sporing": "#2E7D8C", "Levering": "#5B9BD5", "Kommunikasjon": "#70AD47", "Retur": "#ED7D31", "Pengene tilbake": "#7030A0",
 }
 _TESTKJOP_FELT_TIL_GRUPPE = {}
-for _kol in ["ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist", "Forhåndsmeldt (EDI)", "Innlevert terminal"]:
+for _kol in ["ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist"]:
     _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Kjøp"
-for _kol in ["Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken"]:
+for _kol in ["Sporingsnummer", "Forhåndsmeldt (EDI)", "Innlevert terminal"]:
+    _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Sporing"
+for _kol in ["Leveringsalternativ", "Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken"]:
     _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Levering"
 for _kol in ["Ordrebekreftelse mottatt", "Info om retur", "Mersalg", "Råd og tips"]:
     _TESTKJOP_FELT_TIL_GRUPPE[_kol] = "Kommunikasjon"
@@ -1907,6 +1913,19 @@ def write_testkjop_steg(sh, butikk, jurymedlem, steg, felter):
     # havner verdiene i feil kolonne i regneark som ble opprettet før et felt
     # ble lagt til eller fjernet. Felt som ikke finnes lenger skrives tomme.
     fane_header = rader[0] if rader and rader[0] else TESTKJOP_HEADER
+    # Nye felt (f.eks. Sporingsnummer/Leveringsalternativ) legges til som nye
+    # kolonner HELT TIL HØYRE i eksisterende ark – ellers ville verdiene
+    # forsvinne stille. Ingen eksisterende kolonner flyttes (formlene i Del 2
+    # peker fortsatt riktig).
+    mangler = [kol for kol in TESTKJOP_HEADER if kol not in fane_header]
+    if rader and rader[0] and mangler:
+        while fane_header and not fane_header[-1].strip():
+            fane_header = fane_header[:-1]
+        fane_header = fane_header + mangler
+        if len(fane_header) > ws.col_count:
+            ws.add_cols(len(fane_header) - ws.col_count)
+        siste = gspread.utils.rowcol_to_a1(1, len(fane_header)).rstrip("0123456789")
+        ws.update([fane_header], range_name=f"A1:{siste}1")
     # Kriteriescorer skrives som tall, ellers ignorerer formlene i Del 2 dem.
     def _celle(kol):
         verdi = str(verdier.get(kol, ""))
@@ -1918,16 +1937,17 @@ def write_testkjop_steg(sh, butikk, jurymedlem, steg, felter):
     read_testkjop.clear()
 
 
-def del_opp_gammelt_kjop_og_levering(sh, butikk, jurymedlem, kjop, levering):
-    """Engangs-opprydding i arket for ÉN butikk+jurymedlem som fortsatt har
-    en gammel «Kjøp og levering»-rad: skriver de oppdelte «Kjøp»/«Levering»-
-    radene (allerede fordelt av jury.normaliser_testkjop_steg) og sletter
-    den gamle raden. Gjøres FØR det nye steget lagres, slik at kriteriene
-    4.1–4.4 aldri står på to rader samtidig og telles dobbelt i Del 2."""
+def skriv_oppdelte_testkjop_steg(sh, butikk, jurymedlem, steg_data):
+    """Engangs-opprydding i arket for ÉN butikk+jurymedlem med data i gammelt
+    format (en «Kjøp og levering»-rad, eller sporingsfelt som fortsatt står
+    på «Kjøp»-raden): skriver stegene slik jury.normaliser_testkjop_steg har
+    fordelt dem (Kjøp/Sporing/Levering) og sletter den gamle sammenslåtte
+    raden. Gjøres FØR det nye steget lagres, slik at kriteriene 4.1–4.4
+    aldri står på to rader samtidig og telles dobbelt i Del 2."""
     utelat = {"Butikk", "Jurymedlem", "Steg", "Sist endret"}
-    for steg, data in (("Kjøp", kjop), ("Levering", levering)):
-        if data:
-            write_testkjop_steg(sh, butikk, jurymedlem, steg, {k: v for k, v in data.items() if k not in utelat})
+    for steg in ("Kjøp", "Sporing", "Levering"):
+        if steg_data.get(steg):
+            write_testkjop_steg(sh, butikk, jurymedlem, steg, {k: v for k, v in steg_data[steg].items() if k not in utelat})
     ws = hent_eller_lag_fane(sh, TESTKJOP_FANE, TESTKJOP_HEADER)
     rader = ws.get_all_values()
     for i, rad in enumerate(rader[1:], start=2):

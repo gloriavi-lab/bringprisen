@@ -683,18 +683,20 @@ TESTKJOP_STATUSER = [
 
 
 # «Kjøp» og «Levering» var en periode slått sammen til ett steg, «Kjøp og
-# levering». Feltene (og Bring-kriteriene 4.1–4.4) fordeles slik på de to
-# stegene – må stemme med STEG_FELT_SPEC og sheets.TESTKJOP_KRITERIER.
+# levering». Senere fikk Bringprisen et eget «Sporing»-steg (EDI, terminal,
+# sporingsnummer + kriterium 4.1–4.2), som før lå under «Kjøp». Fordelingen
+# må stemme med STEG_FELT_SPEC (pages/testkjop.py) og sheets.TESTKJOP_KRITERIER.
 GAMMELT_KJOP_OG_LEVERING = "Kjøp og levering"
-_KJOP_FELT = (
-    "Forhåndsmeldt (EDI)", "Innlevert terminal", "ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist",
+_SPORING_FELT = (
+    "Sporingsnummer", "Forhåndsmeldt (EDI)", "Innlevert terminal",
     "4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover",
 )
+_KJOP_FELT = ("ETA vist", "Lovet leveringsdato", "Måtte opprette konto", "Totalpris vist") + _SPORING_FELT
 _LEVERING_FELT = (
-    "Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken",
+    "Leveringsalternativ", "Faktisk leveringsdato", "Emballasje", "Produkt som beskrevet", "Returinfo i pakken",
     "4.3 Levert som lovet", "4.4 Emballasje",
 )
-_KJOP_KRITERIER = ("4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover")
+_SPORING_KRITERIER = ("4.1 Tid fra bestilling til innlevering", "4.2 Holder det de lover")
 _LEVERING_KRITERIER = ("4.3 Levert som lovet", "4.4 Emballasje")
 
 
@@ -703,31 +705,41 @@ def _snitt_score(rad, kriterier):
     return f"{sum(tall) / len(tall):.1f}".removesuffix(".0") if tall else ""
 
 
-def normaliser_testkjop_steg(steg_data: dict) -> dict:
-    """Bakoverkompatibilitet: rader lagret med det gamle, sammenslåtte steget
-    «Kjøp og levering» fordeles på «Kjøp» og «Levering» – KUN i minnet
-    (selve arket ryddes først når et av de nye stegene lagres, se
-    sheets.del_opp_gammelt_kjop_og_levering). Et nytt «Kjøp»/«Levering»-steg
-    vinner alltid over den gamle raden.
+def _har_noe(rad, felt):
+    return any(str(rad.get(k, "")).strip() for k in felt)
 
-    - «Kjøp» får tidspunkt, kommentar, kjøpsfeltene og kriterium 4.1–4.2.
-    - «Levering» opprettes bare hvis noe av leveringsfeltene/4.3–4.4 faktisk
-      er fylt ut (ellers var varen ikke levert ennå).
-    - Score regnes ut på nytt som snittet av kriteriene i hvert steg."""
-    gammel = steg_data.get(GAMMELT_KJOP_OG_LEVERING)
-    if not gammel:
-        return steg_data
-    resultat = {k: v for k, v in steg_data.items() if k != GAMMELT_KJOP_OG_LEVERING}
-    if "Kjøp" not in resultat:
-        kjop = {k: v for k, v in gammel.items() if k not in _LEVERING_FELT}
-        kjop["Steg"] = "Kjøp"
-        kjop["Score"] = _snitt_score(gammel, _KJOP_KRITERIER)
-        resultat["Kjøp"] = kjop
-    if "Levering" not in resultat and any(str(gammel.get(k, "")).strip() for k in _LEVERING_FELT):
-        levering = {k: v for k, v in gammel.items() if k not in _KJOP_FELT and k not in ("Kommentar", "Tidspunkt")}
-        levering["Steg"] = "Levering"
-        levering["Score"] = _snitt_score(gammel, _LEVERING_KRITERIER)
-        resultat["Levering"] = levering
+
+def testkjop_trenger_opprydding(steg_data: dict) -> bool:
+    """True hvis radene i arket for én butikk+jurymedlem er i et gammelt
+    format som normaliser_testkjop_steg bare retter opp i minnet – se
+    sheets.skriv_oppdelte_testkjop_steg."""
+    return GAMMELT_KJOP_OG_LEVERING in steg_data or _har_noe(steg_data.get("Kjøp", {}), _SPORING_FELT)
+
+
+def normaliser_testkjop_steg(steg_data: dict) -> dict:
+    """Bakoverkompatibilitet, KUN i minnet (arket ryddes når et av stegene
+    Kjøp/Sporing/Levering lagres neste gang):
+    1. En gammel «Kjøp og levering»-rad deles på «Kjøp» og «Levering».
+       «Levering» opprettes bare hvis noe av leveringsfeltene er fylt ut.
+    2. Sporingsfelt (EDI, terminal, 4.1–4.2) som står på «Kjøp» flyttes til
+       «Sporing».
+    Et steg som allerede er lagret i nytt format vinner alltid over gamle
+    data. Score regnes ut på nytt som snittet av kriteriene i steget."""
+    resultat = dict(steg_data)
+    gammel = resultat.pop(GAMMELT_KJOP_OG_LEVERING, None)
+    if gammel:
+        if "Kjøp" not in resultat:
+            resultat["Kjøp"] = {**{k: v for k, v in gammel.items() if k not in _LEVERING_FELT}, "Steg": "Kjøp", "Score": ""}
+        if "Levering" not in resultat and _har_noe(gammel, _LEVERING_FELT):
+            levering = {k: v for k, v in gammel.items() if k not in _KJOP_FELT and k not in ("Kommentar", "Tidspunkt")}
+            resultat["Levering"] = {**levering, "Steg": "Levering", "Score": _snitt_score(gammel, _LEVERING_KRITERIER)}
+    kjop = resultat.get("Kjøp")
+    if kjop and _har_noe(kjop, _SPORING_FELT):
+        if "Sporing" not in resultat:
+            sporing = {k: kjop.get(k, "") for k in _SPORING_FELT}
+            resultat["Sporing"] = {**sporing, "Steg": "Sporing", "Score": _snitt_score(kjop, _SPORING_KRITERIER)}
+        # Kjøp-scoren var snittet av 4.1–4.2 – de hører nå til Sporing.
+        resultat["Kjøp"] = {**{k: v for k, v in kjop.items() if k not in _SPORING_FELT}, "Score": ""}
     return resultat
 
 
@@ -740,7 +752,7 @@ def beregn_testkjop_status(steg_data: dict) -> str:
       refusjon.
     - Ellers, «Retur» finnes → Retur sendt.
     - «Levering» med faktisk leveringsdato → Levert.
-    - «Kjøp» (eller «Kommunikasjon»/«Levering» uten dato) → Venter på
+    - «Kjøp» (eller «Kommunikasjon»/«Sporing»/«Levering» uten dato) → Venter på
       levering hvis ordrebekreftelse/kommunikasjon er registrert, ellers
       Bestilt."""
     steg_data = normaliser_testkjop_steg(steg_data)
@@ -754,7 +766,7 @@ def beregn_testkjop_status(steg_data: dict) -> str:
     levering = steg_data.get("Levering")
     if levering and str(levering.get("Faktisk leveringsdato", "")).strip():
         return "Levert"
-    if "Kommunikasjon" in steg_data or levering:
+    if "Kommunikasjon" in steg_data or "Sporing" in steg_data or levering:
         return "Venter på levering"
     if "Kjøp" in steg_data:
         return "Bestilt"

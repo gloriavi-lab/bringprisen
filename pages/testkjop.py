@@ -1,6 +1,8 @@
 """Side – Testkjøp. Jurymedlemmet gjennomfører et reelt kjøp hos tildelte
-butikker og logger funn steg for steg (5 steg i en tidslinje + én generell
-kommentar om butikken). Hvert steg lagres for seg (ett skrivekall per
+butikker og logger funn steg for steg (7 steg i en tidslinje + én generell
+kommentar om butikken). Bringprisen har ikke Kundeservice-steget, men har
+i stedet «Sporing»: pakken fulgt fra bestilling via EDI og terminal til den
+er levert. Hvert steg lagres for seg (ett skrivekall per
 lagring, se sheets.write_testkjop_steg) – ikke én stor skjema-innsending.
 
 «Kjøp» og «Levering» er to separate steg (de var en periode slått sammen
@@ -27,13 +29,13 @@ import streamlit as st
 from components import kopier_knapp, topptekst, tom_tilstand, vis_feil
 from data import naa_norsk
 from jury import (
-    GAMMELT_KJOP_OG_LEVERING, beregn_dager_til_refusjon, beregn_leveringsavvik, beregn_svartid, beregn_testkjop_status,
-    normaliser_testkjop_steg, read_criteria, read_jury,
+    beregn_dager_til_refusjon, beregn_leveringsavvik, beregn_testkjop_status, normaliser_testkjop_steg, read_criteria,
+    read_jury, testkjop_trenger_opprydding,
 )
 from pptx_eksport import bygg_testkjop_slide
 from sheets import (
-    TESTKJOP_KRITERIER, TESTKJOP_TIDSLINJE_STEG, del_opp_gammelt_kjop_og_levering, read_stores, read_testkjop, read_testkjop_kundeservice, read_testkjop_tildeling, slett_testkjop_kundeservice_kanal,
-    write_testkjop_kundeservice_kanal, write_testkjop_steg,
+    TESTKJOP_KRITERIER, TESTKJOP_TIDSLINJE_STEG, read_stores, read_testkjop, read_testkjop_tildeling,
+    skriv_oppdelte_testkjop_steg, write_testkjop_steg,
 )
 
 topptekst("Testkjøp")
@@ -48,7 +50,6 @@ try:
     butikker, _ = read_stores(sh)
     tildeling = read_testkjop_tildeling(sh)
     testkjop_data = read_testkjop(sh)
-    kundeservice_data = read_testkjop_kundeservice(sh)
     kriterier_info = {k["kriterium"]: k for k in read_criteria(sh)}
 except Exception as e:
     vis_feil("Kunne ikke lese testkjøp-data", e)
@@ -157,11 +158,9 @@ for rad_start in range(0, len(TIDSLINJE_STEG), 4):
             if st.button(merke, key=f"tidslinje_{steg}", use_container_width=True, type="primary" if ferdig else "secondary"):
                 st.session_state["_tk_apent_steg"] = steg
                 st.rerun()
-            kriterier_steg = TESTKJOP_KRITERIER.get(steg, [])
-            if kriterier_steg:
-                fra, til = kriterier_steg[0].split(" ")[0], kriterier_steg[-1].split(" ")[0]
-                st.caption(f"Kriterier {fra}–{til}" if fra != til else f"Kriterium {fra}")
-_apent_steg = st.session_state.get("_tk_apent_steg") or TIDSLINJE_STEG[0]
+_apent_steg = st.session_state.get("_tk_apent_steg")
+if _apent_steg not in TIDSLINJE_STEG:  # f.eks. «Kundeservice», som er fjernet
+    _apent_steg = TIDSLINJE_STEG[0]
 if _apent_steg:
     st.caption(f"Åpent steg: **{_apent_steg}**")
 
@@ -181,9 +180,17 @@ def _score_widget(key, eksisterende=""):
 KRITERIE_VALG = ["", "1", "2", "3", "4", "5", "Ikke aktuelt"]
 
 
+def _uten_nummer(kriterium):
+    """«4.1 Tid fra bestilling til innlevering» → «Tid fra bestilling til
+    innlevering». Nummeret er fortsatt kolonnenavnet i arket (Del 2-
+    formlene), det vises bare ikke i appen."""
+    foran, _, bak = kriterium.partition(" ")
+    return bak if bak and foran.replace(".", "").isdigit() else kriterium
+
+
 def _kriterie_widget(kriterium, key_prefix, eksisterende):
     idx = KRITERIE_VALG.index(eksisterende) if eksisterende in KRITERIE_VALG else 0
-    svar = st.selectbox(kriterium, KRITERIE_VALG, index=idx, key=f"{key_prefix}_{kriterium}".replace(" ", "_"), format_func=lambda v: v or "– Velg –")
+    svar = st.selectbox(_uten_nummer(kriterium), KRITERIE_VALG, index=idx, key=f"{key_prefix}_{kriterium}".replace(" ", "_"), format_func=lambda v: v or "– Velg –")
     if kriterier_info.get(kriterium, {}).get("kort"):
         st.caption(kriterier_info[kriterium]["kort"])
     return svar
@@ -215,6 +222,10 @@ def _render_felt(feltnavn, typ, label, key_prefix, eksisterende):
         return st.selectbox(label, valg, index=idx, key=key, format_func=lambda v: v or "– Velg –")
     if typ == "ja_delvis_nei":
         valg = ["", "Ja", "Delvis", "Nei"]
+        idx = valg.index(eksisterende) if eksisterende in valg else 0
+        return st.selectbox(label, valg, index=idx, key=key, format_func=lambda v: v or "– Velg –")
+    if typ == "leveringsalternativ":
+        valg = ["", "Pakkeboks", "Hentested", "Postkasse", "Hjemlevering", "Annet"]
         idx = valg.index(eksisterende) if eksisterende in valg else 0
         return st.selectbox(label, valg, index=idx, key=key, format_func=lambda v: v or "– Velg –")
     if typ == "returlosning":
@@ -254,14 +265,18 @@ def _render_felt(feltnavn, typ, label, key_prefix, eksisterende):
 
 STEG_FELT_SPEC = {
     "Kjøp": [
-        ("Forhåndsmeldt (EDI)", "tidspunkt_valgfri", "Forhåndsmeldt (EDI)"),
-        ("Innlevert terminal", "tidspunkt_valgfri", "Innlevert terminal"),
         ("ETA vist", "ja_nei", "ETA vist?"),
         ("Lovet leveringsdato", "date", "Lovet leveringsdato"),
         ("Måtte opprette konto", "ja_nei", "Måtte opprette konto?"),
         ("Totalpris vist", "ja_nei", "Totalpris vist før betaling?"),
     ],
+    "Sporing": [
+        ("Sporingsnummer", "text", "Sporingsnummer"),
+        ("Forhåndsmeldt (EDI)", "tidspunkt_valgfri", "Forhåndsmeldt (EDI) – sporingen oppdatert"),
+        ("Innlevert terminal", "tidspunkt_valgfri", "Ankommet terminal"),
+    ],
     "Levering": [
+        ("Leveringsalternativ", "leveringsalternativ", "Leveringsalternativ"),
         ("Faktisk leveringsdato", "date", "Levert (faktisk leveringsdato)"),
         ("Emballasje", "text", "Emballasje (beskrivelse)"),
         ("Produkt som beskrevet", "ja_nei", "Produkt som beskrevet?"),
@@ -286,6 +301,71 @@ STEG_FELT_SPEC = {
 }
 
 
+def _tid(tekst):
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return _datetime.strptime(str(tekst).strip(), fmt)
+        except ValueError:
+            pass
+    return None
+
+
+def _varighet(fra, til):
+    """Tid mellom to tidspunkt som «2 d 4 t». Er ett av dem bare en dato
+    (faktisk leveringsdato), vises hele dager."""
+    a, b = _tid(fra), _tid(til)
+    if not (a and b) or b < a:
+        return ""
+    if len(str(fra).strip()) == 10 or len(str(til).strip()) == 10:
+        dager = (b.date() - a.date()).days
+        return f"{dager} d"
+    timer = int((b - a).total_seconds() // 3600)
+    dager, timer = divmod(timer, 24)
+    return f"{dager} d {timer} t" if dager else f"{timer} t"
+
+
+def _norsk_tid(tekst):
+    t = _tid(tekst)
+    if not t:
+        return "–"
+    return t.strftime("%d.%m.%Y") if len(str(tekst).strip()) == 10 else t.strftime("%d.%m.%Y kl. %H:%M")
+
+
+def _sporingskjede():
+    """[(etikett, tidspunkt), ...] fra bestilling til levert – hentet fra
+    stegene Kjøp, Sporing og Levering, så ingenting fylles inn to ganger."""
+    sporing, levering = alle_steg.get("Sporing", {}), alle_steg.get("Levering", {})
+    levert = "Levert" + (f" ({levering['Leveringsalternativ'].lower()})" if levering.get("Leveringsalternativ") else "")
+    return [
+        ("Bestilt", alle_steg.get("Kjøp", {}).get("Tidspunkt", "")),
+        ("Forhåndsmeldt (EDI)", sporing.get("Forhåndsmeldt (EDI)", "")),
+        ("Ankommet terminal", sporing.get("Innlevert terminal", "")),
+        (levert, levering.get("Faktisk leveringsdato", "")),
+    ]
+
+
+def _vis_sporingskjede():
+    kjede = _sporingskjede()
+    deler = ['<div class="tk-sporing">']
+    forrige = ""
+    for i, (etikett, nar) in enumerate(kjede):
+        if i:
+            varighet = _varighet(forrige, nar)
+            deler.append(f'<div class="tk-sporing-pil">{("→ " + varighet) if varighet else "→"}</div>')
+        klasse = " ok" if nar else ""
+        deler.append(
+            f'<div class="tk-sporing-ledd{klasse}"><div class="tk-sporing-etikett">{_escape(etikett)}</div>'
+            f'<div class="tk-sporing-tid">{_escape(_norsk_tid(nar))}</div></div>'
+        )
+        if nar:
+            forrige = nar
+    deler.append("</div>")
+    st.markdown("".join(deler), unsafe_allow_html=True)
+    totalt = _varighet(kjede[0][1], kjede[-1][1])
+    if totalt:
+        st.caption(f"Fra bestilling til levert: **{totalt}**")
+
+
 def _render_generisk_steg(steg):
     eksisterende = alle_steg.get(steg, {})
     key_prefix = f"tk_{apnet_butikk}_{jurynavn}_{steg}".replace(" ", "_")
@@ -297,6 +377,12 @@ def _render_generisk_steg(steg):
             avvik = beregn_leveringsavvik(lovet, faktisk_na)
             if avvik:
                 st.info(avvik, icon=":material/local_shipping:")
+    if steg == "Sporing":
+        st.caption("Følg pakken fra bestilling til levering. Bestilt hentes fra «Kjøp», levert fra «Levering».")
+        _vis_sporingskjede()
+        nummer = eksisterende.get("Sporingsnummer", "").strip()
+        if nummer:
+            st.link_button("Åpne sporing hos Posten", f"https://sporing.posten.no/sporing/{nummer}", icon=":material/local_shipping:")
     if steg == "Pengene tilbake":
         retur_tidspunkt = alle_steg.get("Retur", {}).get("Tidspunkt", "")
         dato_refusjon_na = eksisterende.get("Dato refusjon", "")
@@ -311,7 +397,7 @@ def _render_generisk_steg(steg):
     # siden det lett forveksles med det separate «Tidspunkt for beskjeden»-
     # feltet lenger ned (de to måler ulike ting - se STEG_FELT_SPEC).
     TIDSPUNKT_LABEL = {"Kjøp": "Bestilt", "Retur": "Retur sendt (brukes til å beregne dager til refusjon)"}
-    viser_tidspunkt = steg not in ("Kommunikasjon", "Levering", "Pengene tilbake", "Samlet vurdering")
+    viser_tidspunkt = steg not in ("Kommunikasjon", "Sporing", "Levering", "Pengene tilbake", "Samlet vurdering")
     tidspunkt = (
         _tidspunkt_widgets(f"{key_prefix}_tidspunkt", eksisterende.get("Tidspunkt", ""), label=TIDSPUNKT_LABEL.get(steg, "Tidspunkt"))
         if viser_tidspunkt else ""
@@ -335,95 +421,11 @@ def _render_generisk_steg(steg):
         felter.update(kriterie_svar)
         felter["Kommentar"] = kommentar
         try:
-            # Finnes det fortsatt en gammel «Kjøp og levering»-rad, deles den
-            # opp i arket først – ellers står 4.1–4.4 på to rader i Del 2.
-            if steg in ("Kjøp", "Levering") and GAMMELT_KJOP_OG_LEVERING in _lagrede_steg:
-                del_opp_gammelt_kjop_og_levering(sh, apnet_butikk, jurynavn, alle_steg.get("Kjøp"), alle_steg.get("Levering"))
+            # Er radene i et gammelt format, ryddes de i arket først – ellers
+            # kan 4.1–4.4 stå på to rader samtidig og telles dobbelt i Del 2.
+            if steg in ("Kjøp", "Sporing", "Levering") and testkjop_trenger_opprydding(_lagrede_steg):
+                skriv_oppdelte_testkjop_steg(sh, apnet_butikk, jurynavn, alle_steg)
             write_testkjop_steg(sh, apnet_butikk, jurynavn, steg, felter)
-        except Exception as e:
-            vis_feil("Kunne ikke lagre steget", e)
-        else:
-            st.toast("Lagret", icon=":material/check_circle:")
-            st.rerun()
-
-
-KANAL_VALG = ["Chat", "E-post", "Telefon", "Sosiale medier", "Annet"]
-
-
-@st.dialog("Kundeservice-kanal")
-def _kanal_dialog(eksisterende_kanal=None):
-    """eksisterende_kanal=None → legg til ny kanal. Satt → rediger/slett en
-    allerede lagret kanal (kanaltypen er da fast, siden write_testkjop_
-    kundeservice_kanal oppdaterer basert på kanalnavnet – å endre det ville
-    opprettet en ny rad i stedet for å redigere den eksisterende)."""
-    data = {}
-    if eksisterende_kanal:
-        data = next(
-            (k for k in kundeservice_data.get((apnet_butikk, jurynavn), []) if k.get("Kanal") == eksisterende_kanal), {},
-        )
-        st.caption(f"Kanal: **{eksisterende_kanal}**")
-        kanal = eksisterende_kanal
-    else:
-        kanal = st.selectbox("Kanal", KANAL_VALG)
-    key_suffix = eksisterende_kanal or "ny"
-    sporsmal = st.text_input("Spørsmål stilt", value=data.get("Spørsmål stilt", ""))
-    sendt = _tidspunkt_widgets(f"kanal_{key_suffix}_sendt", data.get("Tidspunkt sendt", ""), label="Tidspunkt sendt")
-    mottatt = _tidspunkt_widgets(f"kanal_{key_suffix}_mottatt", data.get("Tidspunkt svar mottatt", ""), label="Tidspunkt svar mottatt")
-    kvalitet_valg = ["1", "2", "3", "4", "5"]
-    kvalitet_idx = kvalitet_valg.index(data["Kvalitet"]) if data.get("Kvalitet") in kvalitet_valg else 2
-    kvalitet = st.selectbox("Kvalitet", kvalitet_valg, index=kvalitet_idx)
-
-    knapper = st.columns(3) if eksisterende_kanal else st.columns(2)
-    if knapper[0].button("Avbryt", use_container_width=True):
-        st.rerun()
-    if eksisterende_kanal and knapper[1].button("Slett", use_container_width=True, icon=":material/delete:"):
-        try:
-            slett_testkjop_kundeservice_kanal(sh, apnet_butikk, jurynavn, eksisterende_kanal)
-        except Exception as e:
-            vis_feil("Kunne ikke slette kanalen", e)
-        else:
-            st.toast("Slettet", icon=":material/check_circle:")
-            st.rerun()
-    if knapper[-1].button("Lagre", type="primary", use_container_width=True, icon=":material/save:"):
-        try:
-            write_testkjop_kundeservice_kanal(
-                sh, apnet_butikk, jurynavn, kanal,
-                {"Spørsmål stilt": sporsmal, "Tidspunkt sendt": sendt, "Tidspunkt svar mottatt": mottatt, "Kvalitet": kvalitet},
-            )
-        except Exception as e:
-            vis_feil("Kunne ikke lagre kanalen", e)
-        else:
-            st.toast("Lagret", icon=":material/check_circle:")
-            st.rerun()
-
-
-def _render_kundeservice_steg():
-    kanaler = kundeservice_data.get((apnet_butikk, jurynavn), [])
-    st.caption("Formål: kjøpshjelp (råd, anbefalinger, f.eks. julegavetips). Minst to kanaler.")
-    if len(kanaler) < 2:
-        st.warning(f"{len(kanaler)} av minst 2 kanaler registrert så langt.", icon=":material/warning:")
-    for k in kanaler:
-        svartid = beregn_svartid(k.get("Tidspunkt sendt", ""), k.get("Tidspunkt svar mottatt", ""))
-        with st.container(border=True):
-            kc1, kc2 = st.columns([5, 1])
-            with kc1:
-                st.markdown(f"**{k.get('Kanal', '')}** – {k.get('Spørsmål stilt', '')}")
-                st.caption(f"Sendt {k.get('Tidspunkt sendt', '–')} · Svar {k.get('Tidspunkt svar mottatt', '–')}" + (f" · Svartid {svartid}" if svartid else "") + f" · Kvalitet {k.get('Kvalitet', '–')}")
-            with kc2:
-                if st.button("Rediger", key=f"rediger_kanal_{k.get('Kanal', '')}", use_container_width=True):
-                    _kanal_dialog(eksisterende_kanal=k.get("Kanal", ""))
-    if st.button("Legg til kanal", icon=":material/add_circle:"):
-        _kanal_dialog()
-
-    st.divider()
-    eksisterende = alle_steg.get("Kundeservice", {})
-    key_prefix = f"tk_{apnet_butikk}_{jurynavn}_Kundeservice".replace(" ", "_")
-    # Ikke eget tidspunkt her – tiden fylles inn per kanal over (sendt/mottatt).
-    score = _score_widget(f"{key_prefix}_score", eksisterende.get("Score", ""))
-    kommentar = st.text_area("Kommentar (samlet vurdering av kundeservice)", value=eksisterende.get("Kommentar", ""), key=f"{key_prefix}_kommentar")
-    if st.button("Lagre steg", type="primary", icon=":material/save:", key=f"{key_prefix}_lagre"):
-        try:
-            write_testkjop_steg(sh, apnet_butikk, jurynavn, "Kundeservice", {"Score": score, "Kommentar": kommentar})
         except Exception as e:
             vis_feil("Kunne ikke lagre steget", e)
         else:
@@ -434,10 +436,7 @@ def _render_kundeservice_steg():
 if _apent_steg:
     with st.container(border=True):
         st.markdown(f"### {_apent_steg}")
-        if _apent_steg == "Kundeservice":
-            _render_kundeservice_steg()
-        else:
-            _render_generisk_steg(_apent_steg)
+        _render_generisk_steg(_apent_steg)
 
 # ─────────────────────────────────────────────
 # Terningkast for hele testkjøpet (siste steg)
@@ -500,11 +499,13 @@ def _beregn_nokkeltall():
     if avvik:
         linjer.append(("Leveringsavvik", avvik))
 
-    kanaler = kundeservice_data.get((apnet_butikk, jurynavn), [])
-    for k in kanaler:
-        svartid = beregn_svartid(k.get("Tidspunkt sendt", ""), k.get("Tidspunkt svar mottatt", ""))
-        if svartid:
-            linjer.append((f"Svartid ({k.get('Kanal', '')})", svartid))
+    kjede = _sporingskjede()
+    til_terminal = _varighet(kjede[0][1], kjede[2][1])
+    if til_terminal:
+        linjer.append(("Bestilt → terminal", til_terminal))
+    totalt = _varighet(kjede[0][1], kjede[3][1])
+    if totalt:
+        linjer.append(("Bestilt → levert", totalt))
 
     retur = alle_steg.get("Retur", {})
     pengene = alle_steg.get("Pengene tilbake", {})
@@ -539,11 +540,7 @@ def _beregn_sjekkliste():
     liste = [("Generelt", [("Generell kommentar om butikken", _utfylt(alle_steg.get("Generell kommentar", {}).get("Kommentar")))])]
     for steg in TIDSLINJE_STEG:
         d = alle_steg.get(steg, {})
-        if steg == "Kundeservice":
-            antall = len(kundeservice_data.get((apnet_butikk, jurynavn), []))
-            punkter = [(f"Minst 2 kanaler testet ({min(antall, 2)} av 2)", antall >= 2)]
-        else:
-            punkter = [(label.rstrip("?"), _utfylt(d.get(felt))) for felt, _, label in STEG_FELT_SPEC.get(steg, [])]
+        punkter = [(label.rstrip("?"), _utfylt(d.get(felt))) for felt, _, label in STEG_FELT_SPEC.get(steg, [])]
         kriterier_steg = TESTKJOP_KRITERIER.get(steg, [])
         if kriterier_steg:
             # Bring-kriteriene: ett punkt for at alle kriteriene i steget er scoret.
