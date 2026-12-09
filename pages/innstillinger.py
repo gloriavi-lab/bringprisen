@@ -9,7 +9,7 @@ import streamlit as st
 
 from components import status_prikk, topptekst, vis_feil
 from jury import (
-    aktiv_fase, aktive_kriterier, kriterier_per_fagfelt, oppdater_veiledning_rad, read_criteria, read_faser,
+    aktiv_fase, aktive_kriterier, kriterier_per_fagfelt, oppdater_kriterium, oppdater_veiledning_rad, read_criteria, read_faser,
     read_jury, read_veiledning, sett_gjeldende_fase, slett_jurymedlem, write_jury,
 )
 from sheets import (
@@ -198,6 +198,33 @@ def vis_jury_liste():
 
 st.subheader("Jury og kriterier", anchor=False)
 vis_jury_liste()
+
+st.divider()
+st.subheader("Kriteriebeskrivelser", anchor=False)
+st.caption(
+    "Den korte forklaringen som vises under hvert kriterium i Testkjøp og på Oversikt. "
+    "Lagres i kolonnen «Kort beskrivelse» i Kriterier-fanen."
+)
+_aktive = aktive_kriterier(alle_kriterier)
+if _aktive:
+    _etter_navn = {k.get("visningsnavn") or k["kriterium"]: k for k in _aktive}
+    _valgt_navn = st.selectbox("Kriterium", list(_etter_navn), key="kriteriebeskrivelse_valg")
+    _valgt = _etter_navn[_valgt_navn]
+    _ny_kort = st.text_area(
+        "Beskrivelse", value=_valgt.get("kort", ""), key=f"kriteriebeskrivelse_{_valgt['kriterium']}", height=110,
+    )
+    if st.button("Lagre beskrivelse", icon=":material/save:", key="lagre_kriteriebeskrivelse"):
+        try:
+            funnet = oppdater_kriterium(sh, _valgt["kriterium"], kort=_ny_kort.strip())
+        except Exception as e:
+            vis_feil("Kunne ikke lagre beskrivelsen", e)
+        else:
+            if funnet:
+                st.toast("Lagret", icon=":material/check_circle:")
+                st.rerun()
+            st.error("Fant ikke kriteriet i Kriterier-fanen.", icon=":material/error:")
+else:
+    st.caption("Ingen aktive kriterier funnet.")
 
 st.divider()
 st.subheader("Veiledningstekst («Hvordan bedømme»)", anchor=False)
